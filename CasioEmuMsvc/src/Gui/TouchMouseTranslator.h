@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <unordered_set>
 
 enum class TouchTarget {
 	Emulator,
@@ -51,9 +52,9 @@ private:
 	};
 
 private:
-	bool HandleFingerDown(const SDL_TouchFingerEvent& finger, int windowW, int windowH);
-	bool HandleFingerUp(const SDL_TouchFingerEvent& finger, int windowW, int windowH);
-	bool HandleFingerMotion(const SDL_TouchFingerEvent& finger, int windowW, int windowH);
+	bool HandleFingerDown(const SDL_Event& event, int windowW, int windowH);
+	bool HandleFingerUp(const SDL_Event& event, int windowW, int windowH);
+	bool HandleFingerMotion(const SDL_Event& event, int windowW, int windowH);
 
 	void StartFinger(TouchState& state, SDL_FingerID fingerId,
 		float x, float y, TouchTarget target);
@@ -86,6 +87,7 @@ private:
 
 	TouchState primary_;
 	TouchState secondary_;
+	std::unordered_set<SDL_FingerID> emulatorFingers_;
 	TouchTrail primaryTrail_;
 	TouchTrail secondaryTrail_;
 

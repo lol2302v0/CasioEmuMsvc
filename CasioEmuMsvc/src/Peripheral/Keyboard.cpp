@@ -132,7 +132,7 @@ namespace casioemu {
 		void PressButton(Button& button, bool stick, SDL_FingerID fingerId);
 		void ResetEpsCpuForPowerButton(Button& button);
 		void PressAt(int x, int y, bool stick, SDL_FingerID fingerId);
-		void ReleaseAt(int x, int y, SDL_FingerID fingerId);
+		void ReleaseFinger(SDL_FingerID fingerId);
 		void PressButtonByCode(uint8_t code);
 		bool TryReleaseButton(Button& button);
 		void ExecuteDelayedRelease(size_t button_index);
@@ -684,15 +684,12 @@ namespace casioemu {
 		switch (event.type) {
 		case SDL_FINGERDOWN: {
 			// SDL_Log("Finger down: ID %lld at %f, %f", event.tfinger.fingerId, event.tfinger.x, event.tfinger.y);
-			int window_w, window_h;
-			SDL_GetWindowSize(emulator.window, &window_w, &window_h);
-			PressAt(event.tfinger.x * window_w, event.tfinger.y * window_h, false, event.tfinger.fingerId);
+			PressAt(static_cast<int>(event.tfinger.x), static_cast<int>(event.tfinger.y),
+				false, event.tfinger.fingerId);
 		} break;
 		case SDL_FINGERUP: {
 			// SDL_Log("Finger up: ID %lld at %f, %f", event.tfinger.fingerId, event.tfinger.x, event.tfinger.y);
-			int window_w, window_h;
-			SDL_GetWindowSize(emulator.window, &window_w, &window_h);
-			ReleaseAt(event.tfinger.x * window_w, event.tfinger.y * window_h, event.tfinger.fingerId);
+			ReleaseFinger(event.tfinger.fingerId);
 		} break;
 		case SDL_MOUSEBUTTONDOWN:
 			// Mouse clicks do not carry finger ID, treat as new press or stick
@@ -1108,30 +1105,16 @@ namespace casioemu {
 		}
 	}
 
-	void Keyboard::ReleaseAt(int x, int y, SDL_FingerID fingerId) {
-		// SDL_Log("ReleaseAt: x %d, y %d, fingerId %lld", x, y, fingerId);
+	void Keyboard::ReleaseFinger(SDL_FingerID fingerId) {
 		bool button_effectively_released = false;
 		for (auto& button : buttons) {
-			if (ButtonContainsPoint(button, x, y)) {
-				// To release, the button must be currently pressed by THIS finger and NOT be stuck.
-				// If it's stuck, a finger_up event for the finger that stuck it does NOT release it.
-				// It would require a subsequent "stick" press on it to toggle the stuck state.
-				if (button.pressed && button.pressingFingerId == fingerId && !button.stuck) {
-					if (TryReleaseButton(button)) {
-						button_effectively_released = true;
-					}
-					// SDL_Log("Button code %02X released by finger %lld", button.code, fingerId);
-				}
-				else if (button.pressed && button.pressingFingerId == fingerId && button.stuck) {
-					// Finger lifted from a button it was actively holding while stuck.
-					// The button remains pressed because it's stuck.
-					// We can clear the pressingFingerId to indicate no specific finger is actively holding it down anymore.
-					// button.pressingFingerId = -1; // Or a generic "stuck" marker not tied to an active finger.
-					// SDL_Log("Finger %lld lifted from STUCK button %02X. Button remains pressed due to stuck state.", fingerId, button.code);
-				}
-				// If another finger is pressing it, or if it's stuck by another finger/mouse, this finger_up does nothing to its pressed state.
-				return; // Process only the first button found at coordinates
-			}
+			if (!button.pressed || button.pressingFingerId != fingerId)
+				continue;
+
+			// A finger may move off its original key before it is lifted.
+			if (!button.stuck && TryReleaseButton(button))
+				button_effectively_released = true;
+			break;
 		}
 
 		if (button_effectively_released) {
