@@ -27,11 +27,11 @@ bool TouchMouseTranslator::HandleEvent(const SDL_Event& event,
 	int windowW, int windowH) {
 	switch (event.type) {
 	case SDL_FINGERDOWN:
-		return HandleFingerDown(event.tfinger, windowW, windowH);
+		return HandleFingerDown(event, windowW, windowH);
 	case SDL_FINGERUP:
-		return HandleFingerUp(event.tfinger, windowW, windowH);
+		return HandleFingerUp(event, windowW, windowH);
 	case SDL_FINGERMOTION:
-		return HandleFingerMotion(event.tfinger, windowW, windowH);
+		return HandleFingerMotion(event, windowW, windowH);
 	default:
 		return false;
 	}
@@ -42,23 +42,27 @@ bool TouchMouseTranslator::HandleEvent(const SDL_Event& event,
 // ════════════════════════════════════════════════════════════
 
 bool TouchMouseTranslator::HandleFingerDown(
-	const SDL_TouchFingerEvent& finger, int windowW, int windowH) {
+	const SDL_Event& event, int windowW, int windowH) {
 
+	const SDL_TouchFingerEvent& finger = event.tfinger;
 	const float x = finger.x * static_cast<float>(windowW);
 	const float y = finger.y * static_cast<float>(windowH);
 
-	if (!primary_.active) {
-		const bool hitImGui =
-			guiHitTest_ ? guiHitTest_(x, y) : false;
-		const TouchTarget target =
-			hitImGui ? TouchTarget::ImGui : TouchTarget::Emulator;
+	const bool hitImGui =
+		guiHitTest_ ? guiHitTest_(x, y) : false;
+	if (!hitImGui) {
+		emulatorFingers_.insert(finger.fingerId);
+		if (sink_)
+			sink_(event, TouchTarget::Emulator);
+		return true;
+	}
 
-		StartFinger(primary_, finger.fingerId, x, y, target);
+	if (!primary_.active) {
+		StartFinger(primary_, finger.fingerId, x, y, TouchTarget::ImGui);
 
 		/*
-		 * 无论 ImGui 还是 Emulator，都不在 FingerDown 时立即按下鼠标。
-		 * 等 Motion 超过阈值后开始拖拽，或在 Up 时判断 tap / long-press。
-		 * 这样移动距离不够就不会触发任何鼠标事件。
+		 * GUI touches become mouse interactions only after a drag or release;
+		 * emulator touches are forwarded directly so keys can be held.
 		 */
 		return true;
 	}
@@ -87,11 +91,18 @@ bool TouchMouseTranslator::HandleFingerDown(
 // ════════════════════════════════════════════════════════════
 
 bool TouchMouseTranslator::HandleFingerUp(
-	const SDL_TouchFingerEvent& finger, int windowW, int windowH) {
+	const SDL_Event& event, int windowW, int windowH) {
 
+	const SDL_TouchFingerEvent& finger = event.tfinger;
 	const float x = finger.x * static_cast<float>(windowW);
 	const float y = finger.y * static_cast<float>(windowH);
 	const Uint32 now = SDL_GetTicks();
+
+	if (emulatorFingers_.erase(finger.fingerId) != 0) {
+		if (sink_)
+			sink_(event, TouchTarget::Emulator);
+		return true;
+	}
 
 	// ── primary up ──────────────────────────────────────────
 	if (primary_.active && primary_.fingerId == finger.fingerId) {
@@ -158,10 +169,17 @@ bool TouchMouseTranslator::HandleFingerUp(
 // ════════════════════════════════════════════════════════════
 
 bool TouchMouseTranslator::HandleFingerMotion(
-	const SDL_TouchFingerEvent& finger, int windowW, int windowH) {
+	const SDL_Event& event, int windowW, int windowH) {
 
+	const SDL_TouchFingerEvent& finger = event.tfinger;
 	const float x = finger.x * static_cast<float>(windowW);
 	const float y = finger.y * static_cast<float>(windowH);
+
+	if (emulatorFingers_.find(finger.fingerId) != emulatorFingers_.end()) {
+		if (sink_)
+			sink_(event, TouchTarget::Emulator);
+		return true;
+	}
 
 	// ── primary motion ──────────────────────────────────────
 	if (primary_.active && primary_.fingerId == finger.fingerId) {
